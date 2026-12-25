@@ -4,7 +4,8 @@ check_sold.py
 Follows a sample of saved listings by opening their own pages until they
 sell, are deleted, or have been for sale so long that they count as dead.
 
-Each day's new listings are sampled (listings_per_day in sold_checks.json).
+Each day's new listings are sampled (listings_per_day in sold_checks.json),
+unless checks have fallen behind.
 A followed listing starts in batch 1 and moves up a batch each time it's
 found to be still for sale, up to batch 4, where it stays and its week
 count goes up instead. days_between_checks is the wait in each batch:
@@ -211,8 +212,14 @@ def main():
 
     finished_ids = data_store.load_finished_ids()
     batches = [row for row in data_store.load_batches() if row["item_id"] not in finished_ids]
-    start_following(batches, finished_ids,
-                    data_store.load_listings(since=today - SAMPLE_WINDOW), settings, today)
+    # If checks have fallen behind, catch up before taking on more, so the
+    # number still to check can't grow without limit.
+    overdue = sum(_date(row["next_check"]) < today for row in batches)
+    if overdue <= settings["listings_per_day"]:
+        start_following(batches, finished_ids,
+                        data_store.load_listings(since=today - SAMPLE_WINDOW), settings, today)
+    else:
+        print(f"{overdue} checks are overdue, so no new listings are being added.")
     due = [row for row in batches if _date(row["next_check"]) <= today]
     # In a random order, so a run that's cut short doesn't favour any brand.
     random.shuffle(due)
