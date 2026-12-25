@@ -6,6 +6,7 @@ and never edits old ones:
 
   listings/2026-12/2026-12-25T060000Z.csv.gz       listings seen for the first time
   price_changes/2026-12/2026-12-25T060000Z.csv.gz  new prices for known listings
+  checks/2026-12/2026-12-25T024300Z-0.csv.gz       every check of a followed listing
   sold/2026-12/2026-12-25T024300Z.csv.gz           followed listings that have ended,
   deleted/...  dead/...  unreadable/...            by how they ended (see check_sold.py)
 
@@ -25,6 +26,7 @@ git repo, each run is committed and pushed.
 import csv
 import gzip
 import os
+import random
 import re
 import subprocess
 import time
@@ -37,6 +39,7 @@ LISTING_COLUMNS = ["item_id", "found_at", "search", "brand", "item_type", "title
 PRICE_COLUMNS = ["item_id", "changed_at", "old_price", "new_price"]
 BATCH_COLUMNS = [*LISTING_COLUMNS, "batch", "weeks", "last_price", "last_checked", "next_check"]
 ENDED_COLUMNS = [*LISTING_COLUMNS, "result", "ended_on", "final_price", "days_min", "days_max"]
+CHECK_COLUMNS = ["item_id", "checked_at", "result", "price"]
 ENDINGS = ["sold", "deleted", "dead", "unreadable"]
 BATCHES = [1, 2, 3, 4]
 
@@ -70,6 +73,10 @@ def load_listings(since):
     return list(_read("listings", since))
 
 
+def load_checks(since):
+    return list(_read("checks", since))
+
+
 def load_finished_ids():
     return {row["item_id"] for ending in ENDINGS for row in _read(ending)}
 
@@ -88,10 +95,10 @@ def load_batches():
     return rows
 
 
-def _write(folder, started_at, columns, rows):
+def _write(folder, started_at, columns, rows, suffix=""):
     if not rows:
         return
-    path = DATA_DIR / folder / f"{started_at:%Y-%m}" / f"{started_at:%Y-%m-%dT%H%M%SZ}.csv.gz"
+    path = DATA_DIR / folder / f"{started_at:%Y-%m}" / f"{started_at:%Y-%m-%dT%H%M%SZ}{suffix}.csv.gz"
     path.parent.mkdir(parents=True, exist_ok=True)
     # Written under another name first, so a crash can't leave half a file
     # that every later run would then fail to read.
@@ -111,7 +118,14 @@ def save_run(started_at, listings, price_changes):
         _push(started_at)
 
 
-def save_checks(started_at, batches, ended):
+def save_checks(started_at, checks, part):
+    """part keeps jobs that started in the same second from sharing a file."""
+    _write("checks", started_at, CHECK_COLUMNS, checks, suffix=f"-{part}")
+    if checks:
+        _push(started_at)
+
+
+def save_batches(started_at, batches, ended):
     """batches is every listing still being followed, and ended those that
     have just left. Ended ones are written first, so a crash in between
     can't lose them."""
@@ -138,22 +152,22 @@ def _git(*args):
 def _push(started_at):
     if not (DATA_DIR / ".git").exists():
         return
-    folders = [name for name in ("listings", "price_changes", *ENDINGS)
+    folders = [name for name in ("listings", "price_changes", "checks", *ENDINGS)
                if (DATA_DIR / name).exists()]
     paths = [f"{name}/*.csv.gz" for name in folders]
     if (DATA_DIR / "batches").exists():
         paths.append("batches/*.csv")
     _git("add", "--", *paths)
-    # --allow-empty, as a check run may have had nothing to change.
+    # --allow-empty, as an update may have had nothing to change.
     _git("commit", "--quiet", "--allow-empty", "-m", f"{started_at:%Y-%m-%d %H:%M} UTC")
-    # The scraper and the sold checks can finish at the same moment, in which
-    # case one push is refused and has to pull the other's files first.
-    for attempt in range(5):
+    # Several jobs can finish at the same moment, in which case all but one
+    # push is refused and has to pull the others' files first.
+    for attempt in range(8):
         try:
             _git("pull", "--quiet", "--rebase")
             _git("push", "--quiet")
             return
         except subprocess.CalledProcessError:
-            if attempt == 4:
+            if attempt == 7:
                 raise
-            time.sleep(5 * (attempt + 1))
+            time.sleep(random.uniform(2, 15))

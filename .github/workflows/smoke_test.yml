@@ -44,4 +44,4 @@ jobs:
         if: inputs.items != ''
         env:
           ITEMS: ${{ inputs.items }}
-        run: python check_sold.py $ITEMS
+        run: python check_sold.py test $ITEMS

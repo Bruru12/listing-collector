@@ -1,5 +1,5 @@
 {
-  "listings_per_day": 500,
+  "listings_per_day": 2000,
   "days_between_checks": [3, 4, 7, 7],
   "dead_after_weeks": 5,
   "max_minutes": 240

@@ -25,8 +25,19 @@ Leaving the batches, it's saved under one of these (see data_store.py):
 A page that's blocked, slow or not recognised is never guessed at. The
 listing keeps its place and is tried again on the next run.
 
-Run it with:         python check_sold.py
-Test some listings:  python check_sold.py <item id> ...   (saves nothing)
+Opening pages is slow, so that part can be shared between several jobs:
+
+  python check_sold.py update            sorts finished checks into the batches
+                                         and adds the new sample
+  python check_sold.py check 0 4         opens the pages due today, here the
+                                         first of 4 equal parts
+  python check_sold.py update            sorts what the parts found
+
+Checks are only ever added to the store until the next update, so parts can
+run side by side, and one that fails takes nothing with it.
+
+  python check_sold.py                   does all of the above in one go
+  python check_sold.py test <item id>... tries some listings, saving nothing
 """
 
 import hashlib
@@ -52,6 +63,9 @@ ITEM_URL = "https://www.vinted.co.uk/items/{}"
 
 # Listings found longer ago than this are no longer added to the sample.
 SAMPLE_WINDOW = timedelta(days=7)
+
+# How far back to look for checks that haven't been sorted into the batches.
+CHECKS_WINDOW = timedelta(days=30)
 
 # How long overdue a check can get before an unreadable page is given up on.
 GIVE_UP_AFTER = timedelta(days=14)
@@ -204,14 +218,41 @@ def test(item_ids):
             time.sleep(random.uniform(2, 5))
 
 
-def main():
+def apply_checks(batches, checks, settings):
+    """Applies saved checks to the batches. Returns the listings still being
+    followed and the rows to save for those that have ended."""
+    following = {row["item_id"]: row for row in batches}
+    ended = []
+    for check in sorted(checks, key=lambda check: check["checked_at"]):
+        row = following.get(check["item_id"])
+        checked_on = _date(check["checked_at"])
+        # Applying a check moves next_check past it, so this also stops the
+        # same one from ever counting twice.
+        if row is None or checked_on < _date(row["next_check"]):
+            continue
+        final = record(row, check["result"], check["price"], settings, checked_on)
+        if final:
+            ended.append(final)
+            del following[check["item_id"]]
+    return list(following.values()), ended
+
+
+def load_settings():
     with open(SETTINGS_PATH, encoding="utf-8") as f:
-        settings = json.load(f)
+        return json.load(f)
+
+
+def update():
+    settings = load_settings()
     started_at = datetime.now(timezone.utc)
     today = started_at.date()
 
     finished_ids = data_store.load_finished_ids()
     batches = [row for row in data_store.load_batches() if row["item_id"] not in finished_ids]
+    batches, ended = apply_checks(
+        batches, data_store.load_checks(since=today - CHECKS_WINDOW), settings)
+    finished_ids |= {row["item_id"] for row in ended}
+
     # If checks have fallen behind, catch up before taking on more, so the
     # number still to check can't grow without limit.
     overdue = sum(_date(row["next_check"]) < today for row in batches)
@@ -220,12 +261,25 @@ def main():
                         data_store.load_listings(since=today - SAMPLE_WINDOW), settings, today)
     else:
         print(f"{overdue} checks are overdue, so no new listings are being added.")
-    due = [row for row in batches if _date(row["next_check"]) <= today]
+    data_store.save_batches(started_at, batches, ended)
+
+    print(f"Ended: {dict(Counter(row['result'] for row in ended))}")
+    print(f"Following {len(batches)}: "
+          f"{dict(sorted(Counter(row['batch'] for row in batches).items()))} by batch")
+
+
+def check(part=0, parts=1):
+    settings = load_settings()
+    started_at = datetime.now(timezone.utc)
+    today = started_at.date()
+    due = [row for row in data_store.load_batches()
+           if _date(row["next_check"]) <= today
+           and int(_hash(row["item_id"]), 16) % parts == part]
     # In a random order, so a run that's cut short doesn't favour any brand.
     random.shuffle(due)
-    print(f"Following {len(batches)} listings, {len(due)} due a check.")
+    print(f"Part {part + 1} of {parts}: {len(due)} listings to check.")
 
-    finished, counts, unknown_in_a_row = [], Counter(), 0
+    checks, counts, unknown_in_a_row = [], Counter(), 0
     stop_at = time.monotonic() + settings["max_minutes"] * 60
     try:
         with open_page() as page:
@@ -247,26 +301,39 @@ def main():
                     if detail == NOT_A_LISTING and today - _date(row["next_check"]) > GIVE_UP_AFTER:
                         result, detail = "unreadable", ""
                 if result:
-                    ended = record(row, result, detail, settings, today)
-                    if ended:
-                        finished.append(ended)
+                    checks.append({
+                        "item_id": row["item_id"],
+                        "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        "result": result,
+                        "price": detail,
+                    })
                 time.sleep(random.uniform(2, 5))
     finally:
         # Also runs if the job is cut short, so finished checks are kept.
-        ended_ids = {row["item_id"] for row in finished}
-        batches = [row for row in batches if row["item_id"] not in ended_ids]
-        data_store.save_checks(started_at, batches, finished)
+        data_store.save_checks(started_at, checks, part)
 
     print(f"Done. {dict(counts)}")
-    print(f"Now following {len(batches)}: "
-          f"{dict(sorted(Counter(row['batch'] for row in batches).items()))} by batch")
     if unknown_in_a_row == MAX_UNKNOWN_IN_A_ROW:
         sys.exit(f"Stopped after {MAX_UNKNOWN_IN_A_ROW} unreadable pages in a row. Vinted may be "
                  "blocking the checks, or its listing page has changed.")
 
 
-if __name__ == "__main__":
-    if sys.argv[1:]:
-        test(sys.argv[1:])
+def main(command=None, *args):
+    if command == "test":
+        test(args)
+    elif command == "update":
+        update()
+    elif command == "check":
+        check(*map(int, args))
+    elif command is None:
+        update()
+        try:
+            check()
+        finally:
+            update()
     else:
-        main()
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

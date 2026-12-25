@@ -15,9 +15,49 @@ permissions:
   contents: read
 
 jobs:
-  check-sold:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Check the storage settings
+        # Left empty, the next step would check out this public repo instead.
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_TOKEN: ${{ secrets.DATA_TOKEN }}
+        run: |
+          if [ -z "$DATA_REPO" ] || [ -z "$DATA_TOKEN" ] || [ "${DATA_REPO,,}" = "${GITHUB_REPOSITORY,,}" ]; then
+            echo "Set the DATA_REPO and DATA_TOKEN secrets to a separate storage repo."
+            exit 1
+          fi
+      - name: Check out storage
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.DATA_REPO }}
+          token: ${{ secrets.DATA_TOKEN }}
+          path: store
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Update batches
+        env:
+          DATA_DIR: ${{ github.workspace }}/store
+        run: |
+          pip install -r requirements.txt
+          python check_sold.py update
+
+  # Each part opens its own share of the pages. One failing (usually because
+  # Vinted blocked it) leaves the others running.
+  check:
+    needs: start
     runs-on: ubuntu-latest
     timeout-minutes: 270
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -48,4 +88,39 @@ jobs:
       - name: Check listings
         env:
           DATA_DIR: ${{ github.workspace }}/store
-        run: python check_sold.py
+        run: python check_sold.py check ${{ strategy.job-index }} ${{ strategy.job-total }}
+
+  finish:
+    needs: [start, check]
+    if: ${{ !cancelled() && needs.start.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Check the storage settings
+        # Left empty, the next step would check out this public repo instead.
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_TOKEN: ${{ secrets.DATA_TOKEN }}
+        run: |
+          if [ -z "$DATA_REPO" ] || [ -z "$DATA_TOKEN" ] || [ "${DATA_REPO,,}" = "${GITHUB_REPOSITORY,,}" ]; then
+            echo "Set the DATA_REPO and DATA_TOKEN secrets to a separate storage repo."
+            exit 1
+          fi
+      - name: Check out storage
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.DATA_REPO }}
+          token: ${{ secrets.DATA_TOKEN }}
+          path: store
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Update batches
+        env:
+          DATA_DIR: ${{ github.workspace }}/store
+        run: |
+          pip install -r requirements.txt
+          python check_sold.py update
