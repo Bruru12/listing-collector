@@ -1,0 +1,51 @@
+name: Scrape
+
+# Runs every 6 hours, or by hand from the Actions tab.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch: {}
+
+# Two runs at once would save the same listings twice.
+concurrency:
+  group: scrape
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Check the storage settings
+        # Left empty, the next step would check out this public repo instead.
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_TOKEN: ${{ secrets.DATA_TOKEN }}
+        run: |
+          if [ -z "$DATA_REPO" ] || [ -z "$DATA_TOKEN" ] || [ "${DATA_REPO,,}" = "${GITHUB_REPOSITORY,,}" ]; then
+            echo "Set the DATA_REPO and DATA_TOKEN secrets to a separate storage repo."
+            exit 1
+          fi
+      - name: Check out storage
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.DATA_REPO }}
+          token: ${{ secrets.DATA_TOKEN }}
+          path: store
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+      - name: Scrape
+        env:
+          DATA_DIR: ${{ github.workspace }}/store
+        run: python scraper.py

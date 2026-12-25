@@ -1,0 +1,37 @@
+name: Smoke test
+
+# Reads one page of a few searches and saves nothing. Runs on pull requests
+# that change how scraping works, or by hand from the Actions tab.
+on:
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - scraper.py
+      - extract.js
+      - categories.json
+      - item_filter.py
+      - item_filter.json
+      - data_store.py
+      - smoke_test.py
+      - .github/workflows/smoke_test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+      - name: Run smoke test
+        run: python smoke_test.py

@@ -1,0 +1,9 @@
+{
+  "min_price": 5,
+  "skip_conditions": [],
+  "low_value_cutoff": 0,
+  "min_price_overrides": {},
+  "strict_brands": [],
+  "blocked_words": {},
+  "typical_sold_price": {}
+}
