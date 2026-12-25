@@ -1,12 +1,16 @@
 """
 data_store.py
 
-Saves scraped data as plain compressed CSV files. Every run adds new files
+Saves scraped data as plain CSV files. Every run adds new compressed files
 and never edits old ones:
 
   listings/2026-12/2026-12-25T060000Z.csv.gz       listings seen for the first time
   price_changes/2026-12/2026-12-25T060000Z.csv.gz  new prices for known listings
-  checks/2026-12/2026-12-25T024300Z.csv.gz         what check_sold.py found
+  sold/2026-12/2026-12-25T024300Z.csv.gz           followed listings that have ended,
+  deleted/...  dead/...  unreadable/...            by how they ended (see check_sold.py)
+
+The exception is batches/batch_1.csv to batch_4.csv, which hold the listings
+check_sold.py is still following and are rewritten each time it runs.
 
 To analyse the data, read every file in a folder and join on item_id,
 which is Vinted's own id (the page is https://www.vinted.co.uk/items/<id>).
@@ -31,7 +35,10 @@ DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
 LISTING_COLUMNS = ["item_id", "found_at", "search", "brand", "item_type", "title",
                    "size", "condition", "price", "currency"]
 PRICE_COLUMNS = ["item_id", "changed_at", "old_price", "new_price"]
-CHECK_COLUMNS = ["item_id", "checked_at", "result", "price"]
+BATCH_COLUMNS = [*LISTING_COLUMNS, "batch", "weeks", "last_price", "last_checked", "next_check"]
+ENDED_COLUMNS = [*LISTING_COLUMNS, "result", "ended_on", "final_price", "days_min", "days_max"]
+ENDINGS = ["sold", "deleted", "dead", "unreadable"]
+BATCHES = [1, 2, 3, 4]
 
 ITEM_ID = re.compile(r"/items/(\d+)")
 
@@ -41,9 +48,11 @@ def item_id(url):
     return match[1] if match else None
 
 
-def _read(folder):
+def _read(folder, since=None):
     # File names are timestamps, so sorting them gives oldest first.
     for path in sorted((DATA_DIR / folder).glob("*/*.csv.gz")):
+        if since and path.name[:10] < str(since):
+            continue
         with gzip.open(path, "rt", newline="", encoding="utf-8") as f:
             yield from csv.DictReader(f)
 
@@ -56,12 +65,27 @@ def load_prices():
     return prices
 
 
-def load_listings():
-    return _read("listings")
+def load_listings(since):
+    """Listings found by runs that started on or after the date given."""
+    return list(_read("listings", since))
 
 
-def load_checks():
-    return _read("checks")
+def load_finished_ids():
+    return {row["item_id"] for ending in ENDINGS for row in _read(ending)}
+
+
+def _batch_path(number):
+    return DATA_DIR / "batches" / f"batch_{number}.csv"
+
+
+def load_batches():
+    rows = []
+    for number in BATCHES:
+        if _batch_path(number).exists():
+            with open(_batch_path(number), newline="", encoding="utf-8") as f:
+                rows += [{**row, "batch": int(row["batch"]), "weeks": int(row["weeks"])}
+                         for row in csv.DictReader(f)]
+    return rows
 
 
 def _write(folder, started_at, columns, rows):
@@ -87,10 +111,23 @@ def save_run(started_at, listings, price_changes):
         _push(started_at)
 
 
-def save_checks(started_at, checks):
-    _write("checks", started_at, CHECK_COLUMNS, checks)
-    if checks:
-        _push(started_at)
+def save_checks(started_at, batches, ended):
+    """batches is every listing still being followed, and ended those that
+    have just left. Ended ones are written first, so a crash in between
+    can't lose them."""
+    for ending in ENDINGS:
+        _write(ending, started_at, ENDED_COLUMNS,
+               [row for row in ended if row["result"] == ending])
+    _batch_path(1).parent.mkdir(parents=True, exist_ok=True)
+    for number in BATCHES:
+        # Sorted, so git only has to store the lines that changed.
+        rows = sorted((row for row in batches if row["batch"] == number),
+                      key=lambda row: int(row["item_id"]))
+        with open(_batch_path(number), "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=BATCH_COLUMNS)
+            writer.writeheader()
+            writer.writerows(rows)
+    _push(started_at)
 
 
 def _git(*args):
@@ -101,10 +138,14 @@ def _git(*args):
 def _push(started_at):
     if not (DATA_DIR / ".git").exists():
         return
-    folders = [name for name in ("listings", "price_changes", "checks")
+    folders = [name for name in ("listings", "price_changes", *ENDINGS)
                if (DATA_DIR / name).exists()]
-    _git("add", "--", *(f"{name}/*.csv.gz" for name in folders))
-    _git("commit", "--quiet", "-m", f"{started_at:%Y-%m-%d %H:%M} UTC")
+    paths = [f"{name}/*.csv.gz" for name in folders]
+    if (DATA_DIR / "batches").exists():
+        paths.append("batches/*.csv")
+    _git("add", "--", *paths)
+    # --allow-empty, as a check run may have had nothing to change.
+    _git("commit", "--quiet", "--allow-empty", "-m", f"{started_at:%Y-%m-%d %H:%M} UTC")
     # The scraper and the sold checks can finish at the same moment, in which
     # case one push is refused and has to pull the other's files first.
     for attempt in range(5):

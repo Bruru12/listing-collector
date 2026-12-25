@@ -1,19 +1,28 @@
 """
 check_sold.py
 
-Finds out what happened to saved listings by opening their own pages.
+Follows a sample of saved listings by opening their own pages until they
+sell, are deleted, or have been for sale so long that they count as dead.
 
-Each day's new listings are sampled (listings_per_day in sold_checks.json)
-and the sampled ones are opened again when they reach each age in
-check_on_days, until they turn out to be sold or deleted. Results are
-saved by data_store.py:
+Each day's new listings are sampled (listings_per_day in sold_checks.json).
+A followed listing starts in batch 1 and moves up a batch each time it's
+found to be still for sale, up to batch 4, where it stays and its week
+count goes up instead. days_between_checks is the wait in each batch:
 
-  sold      the page has Vinted's "Sold" badge
-  deleted   the page no longer exists, which doesn't say whether it sold
-  for sale  the listing is there without the badge
+  batch 1   checked 3 days after it was found
+  batch 2   checked 4 days later
+  batch 3   checked 7 days later
+  batch 4   checked every 7 days, and dead after dead_after_weeks of those
 
-A page that's blocked, slow or not recognised is never guessed at. It
-isn't saved, so it's simply still due on the next run.
+Leaving the batches, it's saved under one of these (see data_store.py):
+
+  sold        the page has Vinted's "Sold" badge
+  deleted     the page no longer exists, which doesn't say whether it sold
+  dead        still for sale at the end of batch 4
+  unreadable  the page still loads without a listing on it after GIVE_UP_AFTER
+
+A page that's blocked, slow or not recognised is never guessed at. The
+listing keeps its place and is tried again on the next run.
 
 Run it with:         python check_sold.py
 Test some listings:  python check_sold.py <item id> ...   (saves nothing)
@@ -28,7 +37,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -40,9 +49,13 @@ from scraper import USER_AGENT
 SETTINGS_PATH = Path(__file__).parent / "sold_checks.json"
 ITEM_URL = "https://www.vinted.co.uk/items/{}"
 
-# How long after its last check date a listing can still be checked, to
-# make up for failed runs. After that it's left alone.
-LAST_CHECK_GRACE = timedelta(days=7)
+# Listings found longer ago than this are no longer added to the sample.
+SAMPLE_WINDOW = timedelta(days=7)
+
+# How long overdue a check can get before an unreadable page is given up on.
+GIVE_UP_AFTER = timedelta(days=14)
+
+NOT_A_LISTING = "no price on the page"
 
 # This many unreadable pages in a row means Vinted is blocking us, so stop.
 MAX_UNKNOWN_IN_A_ROW = 15
@@ -84,34 +97,55 @@ def _hash(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def due(listings, checks, settings, now):
-    """The sampled listings that should be opened now."""
-    finished = {row["item_id"] for row in checks if row["result"] != "for sale"}
-    last_check = {}
-    for row in checks:
-        last_check[row["item_id"]] = max(
-            row["checked_at"], last_check.get(row["item_id"], ""))
-
-    days = sorted(settings["check_on_days"])
+def start_following(batches, finished_ids, listings, settings, today):
+    """Adds the sample from recent days to batch 1."""
+    known = finished_ids | {row["item_id"] for row in batches}
     # A day is only sampled once it's over, as its listings aren't all in yet.
-    today = now.date().isoformat()
-    past = [row for row in listings if row["found_at"][:10] < today]
-
-    result = []
+    past = [row for row in listings
+            if today - SAMPLE_WINDOW <= _date(row["found_at"]) < today]
     for row in pick_sample(past, settings["listings_per_day"]):
-        if row["item_id"] in finished:
-            continue
-        found = datetime.fromisoformat(row["found_at"])
-        if now > found + timedelta(days=days[-1]) + LAST_CHECK_GRACE:
-            continue
-        reached = [found + timedelta(days=day) for day in days
-                   if found + timedelta(days=day) <= now]
-        if not reached:
-            continue
-        checked = last_check.get(row["item_id"])
-        if checked is None or datetime.fromisoformat(checked) < reached[-1]:
-            result.append(row)
-    return result
+        if row["item_id"] not in known:
+            batches.append({
+                **{column: row[column] for column in data_store.LISTING_COLUMNS},
+                "batch": 1, "weeks": 0, "last_price": row["price"], "last_checked": "",
+                "next_check": str(_date(row["found_at"])
+                                  + timedelta(days=settings["days_between_checks"][0])),
+            })
+
+
+def record(row, result, price, settings, today):
+    """Applies a check to a followed listing. Returns the row to save if that
+    ends it, or None if it's still being followed."""
+    found = _date(row["found_at"])
+    still_there = _date(row["last_checked"] or row["found_at"])
+    row["last_price"] = price or row["last_price"]
+
+    if result == "for sale":
+        row["last_checked"] = str(today)
+        gaps = settings["days_between_checks"]
+        if row["batch"] < len(gaps):
+            row["batch"] += 1
+        else:
+            row["weeks"] += 1
+            if row["weeks"] >= settings["dead_after_weeks"]:
+                result = "dead"
+        if result == "for sale":
+            row["next_check"] = str(today + timedelta(days=gaps[row["batch"] - 1]))
+            return None
+
+    return {
+        **{column: row[column] for column in data_store.LISTING_COLUMNS},
+        "result": result,
+        "ended_on": str(today),
+        "final_price": row["last_price"],
+        # It sold or went at some point between two checks.
+        "days_min": (still_there - found).days if result != "dead" else (today - found).days,
+        "days_max": (today - found).days,
+    }
+
+
+def _date(text):
+    return date.fromisoformat(text[:10])
 
 
 def check_page(page, item_id):
@@ -138,7 +172,7 @@ def check_page(page, item_id):
                 break
         if not price:
             # Every real listing shows a price, so this isn't one.
-            return None, "no price on the page"
+            return None, NOT_A_LISTING
 
         badges = page.locator(BADGE_SELECTOR).all_inner_texts()
         sold = any(text.strip().lower() == "sold" for text in badges)
@@ -173,17 +207,22 @@ def main():
     with open(SETTINGS_PATH, encoding="utf-8") as f:
         settings = json.load(f)
     started_at = datetime.now(timezone.utc)
-    to_check = due(list(data_store.load_listings()), list(data_store.load_checks()),
-                   settings, started_at)
-    # In a random order, so a run that's cut short doesn't favour any brand.
-    random.shuffle(to_check)
-    print(f"{len(to_check)} listings to check.")
+    today = started_at.date()
 
-    checks, counts, unknown_in_a_row = [], Counter(), 0
+    finished_ids = data_store.load_finished_ids()
+    batches = [row for row in data_store.load_batches() if row["item_id"] not in finished_ids]
+    start_following(batches, finished_ids,
+                    data_store.load_listings(since=today - SAMPLE_WINDOW), settings, today)
+    due = [row for row in batches if _date(row["next_check"]) <= today]
+    # In a random order, so a run that's cut short doesn't favour any brand.
+    random.shuffle(due)
+    print(f"Following {len(batches)} listings, {len(due)} due a check.")
+
+    finished, counts, unknown_in_a_row = [], Counter(), 0
     stop_at = time.monotonic() + settings["max_minutes"] * 60
     try:
         with open_page() as page:
-            for row in to_check:
+            for row in due:
                 if time.monotonic() > stop_at:
                     print("Out of time. The rest are still due next run.")
                     break
@@ -191,24 +230,29 @@ def main():
                 if result:
                     unknown_in_a_row = 0
                     counts[result] += 1
-                    checks.append({
-                        "item_id": row["item_id"],
-                        "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                        "result": result,
-                        "price": detail,
-                    })
                 else:
                     unknown_in_a_row += 1
                     counts[f"unknown: {detail}"] += 1
                     if unknown_in_a_row == MAX_UNKNOWN_IN_A_ROW:
                         break
+                    # Being blocked says nothing about the listing, so only a
+                    # page that loads and still makes no sense counts here.
+                    if detail == NOT_A_LISTING and today - _date(row["next_check"]) > GIVE_UP_AFTER:
+                        result, detail = "unreadable", ""
+                if result:
+                    ended = record(row, result, detail, settings, today)
+                    if ended:
+                        finished.append(ended)
                 time.sleep(random.uniform(2, 5))
     finally:
         # Also runs if the job is cut short, so finished checks are kept.
-        data_store.save_checks(started_at, checks)
+        ended_ids = {row["item_id"] for row in finished}
+        batches = [row for row in batches if row["item_id"] not in ended_ids]
+        data_store.save_checks(started_at, batches, finished)
 
-    print(f"Done. {len(checks)} checks saved.")
-    print(dict(counts))
+    print(f"Done. {dict(counts)}")
+    print(f"Now following {len(batches)}: "
+          f"{dict(sorted(Counter(row['batch'] for row in batches).items()))} by batch")
     if unknown_in_a_row == MAX_UNKNOWN_IN_A_ROW:
         sys.exit(f"Stopped after {MAX_UNKNOWN_IN_A_ROW} unreadable pages in a row. Vinted may be "
                  "blocking the checks, or its listing page has changed.")

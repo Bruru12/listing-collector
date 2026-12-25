@@ -7,8 +7,8 @@ that are new since the last run as compressed CSV files.
 - `scraper.py`: reads each page and works out what's new or has changed price.
 - `extract.js`: pulls the listings out of a page.
 - `item_filter.py` / `item_filter.json`: which new listings to leave out.
-- `check_sold.py` / `sold_checks.json`: reopens a sample of saved listings on
-  set days to see whether they sold.
+- `check_sold.py` / `sold_checks.json`: follows a sample of saved listings
+  until they sell, are deleted or go stale.
 - `data_store.py`: saves the results, and explains the file layout.
 - `smoke_test.py`: reads four pages and saves nothing, to check that
   everything works on the live site.
