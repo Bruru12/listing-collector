@@ -74,7 +74,26 @@ class Run:
         self.filter_config = filter_config
         self.new = []
         self.price_changes = []
+        self.found_this_run = set()
         self.counts = Counter()
+        self.page_stats = []
+
+    def add_page(self, listings, category, page_number, now):
+        """Adds a page of listings and notes how much of it was new, which
+        shows whether a search is given too many pages or too few."""
+        before = self.counts.copy()
+        for listing in listings:
+            self.add(listing, category, now)
+        found = {reason: self.counts[reason] - before[reason] for reason in self.counts}
+        self.page_stats.append({
+            "read_at": now, "search": category["name"], "page": page_number,
+            "listings": len(listings),
+            "new": found.get("new", 0),
+            "already_saved": found.get("already saved", 0),
+            "repeated_this_run": found.get("repeated this run", 0),
+            "skipped": sum(n for reason, n in found.items() if reason.startswith("skipped")),
+        })
+        return self.page_stats[-1]
 
     def add(self, listing, category, now):
         item_id = data_store.item_id(listing.get("url"))
@@ -92,7 +111,8 @@ class Run:
                     "old_price": self.known_prices[item_id], "new_price": price,
                 })
                 self.known_prices[item_id] = price
-            self.counts["already saved"] += 1
+            self.counts["repeated this run" if item_id in self.found_this_run
+                        else "already saved"] += 1
             return
 
         # A skipped listing isn't remembered, so one that's edited or
@@ -104,6 +124,8 @@ class Run:
             self.counts[f"skipped: {reason}"] += 1
             return
         self.known_prices[item_id] = price
+        self.found_this_run.add(item_id)
+        self.counts["new"] += 1
         self.new.append({
             "item_id": item_id,
             "found_at": now,
@@ -144,12 +166,10 @@ def scrape():
                             raise RuntimeError(result.get("error"))
 
                         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                        saved_before = len(run.new)
-                        for listing in result["listings"]:
-                            run.add(listing, category, now)
+                        stats = run.add_page(result["listings"], category, page_number, now)
                         pages_read += 1
-                        print(f"{label}: {len(result['listings'])} listings, "
-                              f"{len(run.new) - saved_before} new")
+                        print(f"{label}: {stats['listings']} listings, {stats['new']} new, "
+                              f"{stats['already_saved']} already saved")
                     except Exception as e:
                         errors += 1
                         print(f"{label}: failed ({e})")
@@ -158,7 +178,7 @@ def scrape():
             browser.close()
     finally:
         # Also runs if the scrape is cut short, so what was read is kept.
-        data_store.save_run(started_at, run.new, run.price_changes)
+        data_store.save_run(started_at, run.new, run.price_changes, run.page_stats)
 
     print(f"\nDone. {len(run.new)} new listings and {len(run.price_changes)} price changes "
           f"saved from {pages_read} pages, {errors} pages failed.")

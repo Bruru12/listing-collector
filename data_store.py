@@ -6,6 +6,7 @@ and never edits old ones:
 
   listings/2026-12/2026-12-25T060000Z.csv.gz       listings seen for the first time
   price_changes/2026-12/2026-12-25T060000Z.csv.gz  new prices for known listings
+  page_stats/2026-12/2026-12-25T060000Z.csv.gz     how much of each page read was new
   checks/2026-12/2026-12-25T024300Z-0.csv.gz       every check of a followed listing
   sold/2026-12/2026-12-25T024300Z.csv.gz           followed listings that have ended,
   deleted/...  dead/...  unreadable/...            by how they ended (see check_sold.py)
@@ -37,6 +38,8 @@ DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
 LISTING_COLUMNS = ["item_id", "found_at", "search", "brand", "item_type", "title",
                    "size", "condition", "price", "currency"]
 PRICE_COLUMNS = ["item_id", "changed_at", "old_price", "new_price"]
+PAGE_COLUMNS = ["read_at", "search", "page", "listings", "new", "already_saved",
+                "repeated_this_run", "skipped"]
 BATCH_COLUMNS = [*LISTING_COLUMNS, "batch", "weeks", "last_price", "last_checked", "next_check"]
 ENDED_COLUMNS = [*LISTING_COLUMNS, "result", "ended_on", "final_price", "days_min", "days_max"]
 CHECK_COLUMNS = ["item_id", "checked_at", "result", "price"]
@@ -110,11 +113,12 @@ def _write(folder, started_at, columns, rows, suffix=""):
     partial.replace(path)
 
 
-def save_run(started_at, listings, price_changes):
+def save_run(started_at, listings, price_changes, page_stats=()):
     """started_at is the run's UTC start time, which names its files."""
     _write("listings", started_at, LISTING_COLUMNS, listings)
     _write("price_changes", started_at, PRICE_COLUMNS, price_changes)
-    if listings or price_changes:
+    _write("page_stats", started_at, PAGE_COLUMNS, page_stats)
+    if listings or price_changes or page_stats:
         _push(started_at)
 
 
@@ -152,7 +156,7 @@ def _git(*args):
 def _push(started_at):
     if not (DATA_DIR / ".git").exists():
         return
-    folders = [name for name in ("listings", "price_changes", "checks", *ENDINGS)
+    folders = [name for name in ("listings", "price_changes", "page_stats", "checks", *ENDINGS)
                if (DATA_DIR / name).exists()]
     paths = [f"{name}/*.csv.gz" for name in folders]
     if (DATA_DIR / "batches").exists():
