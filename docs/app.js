@@ -318,7 +318,7 @@ function drawRest(stats, runs) {
 // Reads the brief out loud. The natural voices are made in the browser by
 // voice/worker.js, after one download of about 108 MB. The browser's own voices
 // are the fallback, and differ from one computer to the next.
-const NATURAL = { bm_george: "George", bm_fable: "Fable", bm_lewis: "Lewis (deepest)", bm_daniel: "Daniel" };
+const NATURAL = { bm_lewis: "Lewis", bm_george: "George", bm_fable: "Fable", bm_daniel: "Daniel" };
 const PAUSE = 0.2;
 
 let clip = null;      // the newest natural reading, finished or still being made
@@ -345,7 +345,7 @@ function drawVoices() {
     element.append(...list.map(([value, name]) => new Option(name, value)));
     return element;
   }));
-  $("voice").value = groups.some(([, list]) => list.some(([value]) => value === saved)) ? saved : "bm_george";
+  $("voice").value = groups.some(([, list]) => list.some(([value]) => value === saved)) ? saved : "bm_lewis";
 }
 
 function drawBrief(progress) {
