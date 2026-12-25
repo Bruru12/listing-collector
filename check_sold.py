@@ -27,6 +27,7 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -146,18 +147,22 @@ def check_page(page, item_id):
         return None, type(e).__name__
 
 
-def open_page(playwright):
-    browser = playwright.chromium.launch(headless=True)
-    page = browser.new_context(user_agent=USER_AGENT).new_page()
-    page.route("**/*", lambda route: route.abort()
-               if route.request.resource_type in UNNEEDED_RESOURCES
-               else route.continue_())
-    return page
+@contextmanager
+def open_page():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_context(user_agent=USER_AGENT).new_page()
+        page.route("**/*", lambda route: route.abort()
+                   if route.request.resource_type in UNNEEDED_RESOURCES
+                   else route.continue_())
+        yield page
+        # Otherwise requests still in flight fill the log with errors.
+        page.unroute_all(behavior="ignoreErrors")
+        browser.close()
 
 
 def test(item_ids):
-    with sync_playwright() as p:
-        page = open_page(p)
+    with open_page() as page:
         for item_id in item_ids:
             result, detail = check_page(page, item_id)
             print(f"{item_id}: {result or 'unknown'} ({detail})")
@@ -177,8 +182,7 @@ def main():
     checks, counts, unknown_in_a_row = [], Counter(), 0
     stop_at = time.monotonic() + settings["max_minutes"] * 60
     try:
-        with sync_playwright() as p:
-            page = open_page(p)
+        with open_page() as page:
             for row in to_check:
                 if time.monotonic() > stop_at:
                     print("Out of time. The rest are still due next run.")
