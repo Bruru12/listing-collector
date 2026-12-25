@@ -124,3 +124,4 @@ jobs:
         run: |
           pip install -r requirements.txt
           python check_sold.py update
+          python stats.py

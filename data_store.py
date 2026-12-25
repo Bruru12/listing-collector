@@ -12,7 +12,8 @@ and never edits old ones:
   deleted/...  dead/...  unreadable/...            by how they ended (see check_sold.py)
 
 The exception is batches/batch_1.csv to batch_4.csv, which hold the listings
-check_sold.py is still following and are rewritten each time it runs.
+check_sold.py is still following and are rewritten each time it runs, and
+stats.json, the summary that stats.py makes for the dashboard.
 
 To analyse the data, read every file in a folder and join on item_id,
 which is Vinted's own id (the page is https://www.vinted.co.uk/items/<id>).
@@ -26,6 +27,7 @@ git repo, each run is committed and pushed.
 
 import csv
 import gzip
+import json
 import os
 import random
 import re
@@ -54,34 +56,37 @@ def item_id(url):
     return match[1] if match else None
 
 
-def _read(folder, since=None):
+def read(folder, since=None):
+    """Every row in a folder, each with the time its run started as "run"."""
     # File names are timestamps, so sorting them gives oldest first.
     for path in sorted((DATA_DIR / folder).glob("*/*.csv.gz")):
         if since and path.name[:10] < str(since):
             continue
         with gzip.open(path, "rt", newline="", encoding="utf-8") as f:
-            yield from csv.DictReader(f)
+            run = path.name[:18]
+            for row in csv.DictReader(f):
+                yield {**row, "run": f"{run[:13]}:{run[13:15]}:{run[15:]}"}
 
 
 def load_prices():
     """{item_id: latest known price} for every listing saved so far."""
-    prices = {row["item_id"]: row["price"] for row in _read("listings")}
-    for row in _read("price_changes"):
+    prices = {row["item_id"]: row["price"] for row in read("listings")}
+    for row in read("price_changes"):
         prices[row["item_id"]] = row["new_price"]
     return prices
 
 
 def load_listings(since):
     """Listings found by runs that started on or after the date given."""
-    return list(_read("listings", since))
+    return list(read("listings", since))
 
 
 def load_checks(since):
-    return list(_read("checks", since))
+    return list(read("checks", since))
 
 
 def load_finished_ids():
-    return {row["item_id"] for ending in ENDINGS for row in _read(ending)}
+    return {row["item_id"] for ending in ENDINGS for row in read(ending)}
 
 
 def _batch_path(number):
@@ -148,6 +153,11 @@ def save_batches(started_at, batches, ended):
     _push(started_at)
 
 
+def save_stats(started_at, stats):
+    (DATA_DIR / "stats.json").write_text(json.dumps(stats, ensure_ascii=False), encoding="utf-8")
+    _push(started_at)
+
+
 def _git(*args):
     subprocess.run(["git", "-C", str(DATA_DIR), "-c", "user.name=collector",
                     "-c", "user.email=collector@example.invalid", *args], check=True)
@@ -161,14 +171,17 @@ def _push(started_at):
     paths = [f"{name}/*.csv.gz" for name in folders]
     if (DATA_DIR / "batches").exists():
         paths.append("batches/*.csv")
+    if (DATA_DIR / "stats.json").exists():
+        paths.append("stats.json")
     _git("add", "--", *paths)
     # --allow-empty, as an update may have had nothing to change.
     _git("commit", "--quiet", "--allow-empty", "-m", f"{started_at:%Y-%m-%d %H:%M} UTC")
     # Several jobs can finish at the same moment, in which case all but one
-    # push is refused and has to pull the others' files first.
+    # push is refused and has to pull the others' files first. No two jobs
+    # write the same file except stats.json, where "-X theirs" keeps ours.
     for attempt in range(8):
         try:
-            _git("pull", "--quiet", "--rebase")
+            _git("pull", "--quiet", "--rebase", "-X", "theirs")
             _git("push", "--quiet")
             return
         except subprocess.CalledProcessError:

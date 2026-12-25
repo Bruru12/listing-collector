@@ -49,3 +49,9 @@ jobs:
         env:
           DATA_DIR: ${{ github.workspace }}/store
         run: python scraper.py
+      - name: Update the dashboard's numbers
+        # Even if the scrape failed, as it saves what it managed to read.
+        if: ${{ !cancelled() }}
+        env:
+          DATA_DIR: ${{ github.workspace }}/store
+        run: python stats.py
