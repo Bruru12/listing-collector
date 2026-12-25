@@ -315,6 +315,155 @@ function drawRest(stats, runs) {
   }));
 }
 
+// Reads the brief out loud. The natural voices are made in the browser by
+// voice/worker.js, after one download of about 108 MB. The browser's own voices
+// are the fallback, and differ from one computer to the next.
+const NATURAL = { bm_george: "George", bm_fable: "Fable", bm_lewis: "Lewis (deepest)", bm_daniel: "Daniel" };
+const PAUSE = 0.2;
+
+let clip = null;      // the newest natural reading, finished or still being made
+let worker = null;
+let playing = null;   // { stop } while something is being read out
+
+const sentencesOf = text => text.split(/(?<=[.!?]) /);
+const chosenVoice = () => $("voice").value;
+
+function drawVoices() {
+  const english = speechSynthesis.getVoices().filter(voice => /^en\b/i.test(voice.lang));
+  const british = voice => /^en[-_]GB/i.test(voice.lang);
+  const plain = list => list.map(voice => [voice.voiceURI,
+    voice.name.replace(/^Microsoft /, "").replace(/ - English.*$/, "") + (voice.localService ? "" : " (online)")]);
+  const saved = localStorage.getItem("voice");
+  const groups = [
+    ["Natural", Object.entries(NATURAL)],
+    ["Your browser's, British", plain(english.filter(british))],
+    ["Your browser's, other", plain(english.filter(voice => !british(voice)))],
+  ].filter(([, list]) => list.length);
+  $("voice").replaceChildren(...groups.map(([label, list]) => {
+    const element = document.createElement("optgroup");
+    element.label = label;
+    element.append(...list.map(([value, name]) => new Option(name, value)));
+    return element;
+  }));
+  $("voice").value = groups.some(([, list]) => list.some(([value]) => value === saved)) ? saved : "bm_george";
+}
+
+function drawBrief(progress) {
+  $("brief").textContent = !playing ? "Brief me"
+    : playing.speaking ? "Stop"
+    : progress ? `Getting voice ${Math.round(progress * 100)}%` : "One moment";
+}
+
+// Starts making a natural reading, unless it's the one already made.
+function prepare(text, voice) {
+  const key = voice + text;
+  if (clip?.key === key && !clip.error) return clip;
+  clip = { key, id: (clip?.id ?? 0) + 1, text, sentences: sentencesOf(text), parts: [], took: 0, done: false, error: null, changed() {} };
+  if (!worker) {
+    worker = new Worker("voice/worker.js", { type: "module" });
+    worker.onmessage = ({ data }) => hear(data);
+    worker.onerror = () => hear({ id: clip.id, error: "The voice couldn't start." });
+  }
+  worker.postMessage({ id: clip.id, voice, sentences: clip.sentences });
+  return clip;
+}
+
+function hear({ id, progress, samples, rate, took, last, error }) {
+  if (id !== clip.id) return;
+  if (progress) return drawBrief(progress);
+  if (samples) {
+    clip.parts.push({ samples, rate, seconds: samples.length / rate });
+    clip.took += took;
+    clip.done = last;
+    drawBrief();
+    localStorage.setItem("voice-ready", "yes");
+  }
+  clip.error = error ?? null;
+  // The model takes a few hundred MB of memory, so it isn't kept between uses.
+  if (last || error) { worker.terminate(); worker = null; }
+  clip.changed();
+}
+
+// Whether enough is ready to read to the end without stopping to wait.
+function canStart({ sentences, parts, took, done }) {
+  if (done || !parts.length) return done;
+  const ready = parts.reduce((sum, part) => sum + part.seconds, 0);
+  const perLetter = ready / sentences.slice(0, parts.length).join("").length;
+  let made = 0, read = ready;
+  for (const sentence of sentences.slice(parts.length)) {
+    made += sentence.length * perLetter * (took / ready) * 1.15;
+    if (made > read) return false;
+    read += sentence.length * perLetter;
+  }
+  return true;
+}
+
+function sayNaturally(text, voice) {
+  const audio = new AudioContext();
+  const reading = prepare(text, voice);
+  let next = 0, at = 0;
+  const me = playing = { speaking: false, stop() { audio.close(); reading.changed = () => {}; playing = null; drawBrief(); } };
+  reading.changed = () => {
+    if (reading.error) {
+      me.stop();
+      return sayPlainly(text, null);
+    }
+    if (!me.speaking && !canStart(reading)) return;
+    me.speaking = true;
+    drawBrief();
+    for (; next < reading.parts.length; next++) {
+      const { samples, rate, seconds } = reading.parts[next];
+      const buffer = audio.createBuffer(1, samples.length, rate);
+      buffer.copyToChannel(samples, 0);
+      const source = audio.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audio.destination);
+      at = Math.max(at, audio.currentTime + 0.05);
+      source.start(at);
+      at += seconds + PAUSE;
+      if (next === reading.sentences.length - 1) source.onended = () => playing === me && me.stop();
+    }
+  };
+  drawBrief();
+  reading.changed();
+}
+
+// Chrome cuts its online voices off after about 15 seconds, so each sentence is
+// spoken separately.
+function sayPlainly(text, name) {
+  const all = speechSynthesis.getVoices();
+  const voice = all.find(voice => voice.voiceURI === name) ?? all.find(voice => /^en[-_]GB/i.test(voice.lang)) ?? null;
+  const me = playing = { speaking: true, stop() { playing = null; speechSynthesis.cancel(); drawBrief(); } };
+  const sentences = sentencesOf(text);
+  sentences.forEach((sentence, i) => {
+    const speech = new SpeechSynthesisUtterance(sentence);
+    speech.voice = voice;
+    speech.lang = voice?.lang ?? "en-GB";
+    if (i === sentences.length - 1) speech.onend = () => playing === me && me.stop();
+    speechSynthesis.speak(speech);
+  });
+  drawBrief();
+}
+
+function say(text) {
+  playing?.stop();
+  const voice = chosenVoice();
+  if (voice in NATURAL) sayNaturally(text, voice);
+  else sayPlainly(text, voice);
+}
+
+const currentBriefing = () => {
+  const now = new Date();
+  return briefing(state.stats, Object.keys(JOBS).map(job => jobState(job, state.runs, now)));
+};
+
+// Once the natural voice has been downloaded, the next brief is made ahead of
+// time, so it starts as soon as it's asked for.
+function getReady() {
+  if (MINI || document.hidden || playing || !localStorage.getItem("voice-ready")) return;
+  if (chosenVoice() in NATURAL) prepare(currentBriefing(), chosenVoice());
+}
+
 function briefing(stats, states) {
   const hour = new Date().getHours();
   const live = states.filter(state => state.live).map(state => state.job === "scrape" ? "a scrape is running" : "a sold check is running");
@@ -326,7 +475,7 @@ function briefing(stats, states) {
     `You have ${num(stats.listings)} listings, with ${num(stats.listings_24h)} added in the last 24 hours.`,
     top?.listings_24h ? `${top.name} added the most, with ${num(top.listings_24h)}.` : "",
     following ? `${num(following)} are being followed, and ${num(stats.ended.sold)} have sold so far.` : "Nothing is being followed yet.",
-    live.length ? `Right now ${live.join(" and ")}.` : `Nothing is running right now. The next scrape is at ${clock(states[0].next)}.`,
+    live.length ? `Right now ${live.join(" and ")}.` : `Nothing is running right now. The next scrape is at ${states[0].next.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })}.`,
     ...problem.map(state => `The last ${state.job === "scrape" ? "scrape" : "sold check"} had a problem.`),
   ].filter(Boolean).join(" ");
 }
@@ -345,6 +494,7 @@ function draw() {
   $("fresh").className = state.problem ? "bad" : "";
   $("fresh").textContent = state.problem
     || `Numbers from ${clock(new Date(state.stats.updated_at))} on ${dayName(state.stats.updated_at.slice(0, 10))}, after the last finished run.`;
+  getReady();
 }
 
 function drawAll() {
@@ -417,17 +567,14 @@ $("leave").addEventListener("click", () => {
 $("find").addEventListener("input", () => { view.find = $("find").value.trim(); drawBrands(state.stats); });
 $("more").addEventListener("click", () => { view.all = !view.all; drawBrands(state.stats); });
 
-$("brief").addEventListener("click", () => {
-  const talking = speechSynthesis.speaking;
-  speechSynthesis.cancel();
-  if (talking) return;
-  const now = new Date();
-  const speech = new SpeechSynthesisUtterance(
-    briefing(state.stats, Object.keys(JOBS).map(job => jobState(job, state.runs, now))));
-  speech.lang = "en-GB";
-  speech.voice = speechSynthesis.getVoices().find(voice => voice.lang === "en-GB") ?? null;
-  speechSynthesis.speak(speech);
+$("brief").addEventListener("click", () => playing ? playing.stop() : say(currentBriefing()));
+
+$("voice").addEventListener("change", () => {
+  localStorage.setItem("voice", chosenVoice());
+  say("This is how I'll sound from now on.");
 });
+speechSynthesis.addEventListener("voiceschanged", drawVoices);
+drawVoices();
 
 $("pop").addEventListener("click", async () => {
   const url = location.href.split("#")[0] + "#mini";

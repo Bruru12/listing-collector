@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <!-- Nothing outside this folder may load or be contacted, apart from GitHub. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; manifest-src 'self'; frame-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; worker-src 'self'; img-src 'self'; manifest-src 'self'; frame-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
@@ -35,6 +35,7 @@
     <p id="fresh" role="status"></p>
     <nav>
       <button id="brief" type="button">Brief me</button>
+      <select id="voice" aria-label="Voice for the brief" title="Voice for the brief"></select>
       <button id="pop" type="button">Pop out</button>
       <button id="leave" type="button">Disconnect</button>
     </nav>

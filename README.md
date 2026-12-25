@@ -13,6 +13,9 @@ that are new since the last run as compressed CSV files.
 - `stats.py`: sums up what's been saved, for the dashboard.
 - `docs/`: the dashboard, a web page that reads that summary from the storage
   repo with a token its viewer types in. The page itself holds no data.
+- `docs/voice/`: reads the dashboard's summary out loud, inside the browser. It
+  uses the open Kokoro-82M voice model, ONNX Runtime Web and phonemizer.js
+  (built on eSpeak NG), each under its own licence.
 - `smoke_test.py`: reads four pages and saves nothing, to check that
   everything works on the live site.
 

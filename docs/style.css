@@ -16,11 +16,13 @@ ul, ol { list-style: none; }
 h1 { font-size: 26px; font-weight: 600; }
 h2 { font-size: 20px; font-weight: 600; margin-bottom: 14px; }
 a { color: var(--glow); }
-button, input {
+button, input, select {
   font: inherit; color: var(--ink); background: var(--panel);
   border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; min-height: 44px;
 }
-button { cursor: pointer; }
+button, select { cursor: pointer; }
+select { max-width: 190px; }
+option, optgroup { background: #0b1b22; color: #e8f4f6; }
 button:hover { border-color: var(--glow); }
 button.main { background: var(--glow); color: #062029; border-color: var(--glow); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; }
