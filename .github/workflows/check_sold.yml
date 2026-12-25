@@ -1,0 +1,51 @@
+name: Check sold
+
+# Runs once a day, or by hand from the Actions tab.
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch: {}
+
+# Two runs at once would check the same listings twice.
+concurrency:
+  group: check-sold
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check-sold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 270
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Check the storage settings
+        # Left empty, the next step would check out this public repo instead.
+        env:
+          DATA_REPO: ${{ secrets.DATA_REPO }}
+          DATA_TOKEN: ${{ secrets.DATA_TOKEN }}
+        run: |
+          if [ -z "$DATA_REPO" ] || [ -z "$DATA_TOKEN" ] || [ "${DATA_REPO,,}" = "${GITHUB_REPOSITORY,,}" ]; then
+            echo "Set the DATA_REPO and DATA_TOKEN secrets to a separate storage repo."
+            exit 1
+          fi
+      - name: Check out storage
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.DATA_REPO }}
+          token: ${{ secrets.DATA_TOKEN }}
+          path: store
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+      - name: Check listings
+        env:
+          DATA_DIR: ${{ github.workspace }}/store
+        run: python check_sold.py

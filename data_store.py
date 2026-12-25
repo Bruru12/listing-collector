@@ -6,6 +6,7 @@ and never edits old ones:
 
   listings/2026-12/2026-12-25T060000Z.csv.gz       listings seen for the first time
   price_changes/2026-12/2026-12-25T060000Z.csv.gz  new prices for known listings
+  checks/2026-12/2026-12-25T024300Z.csv.gz         what check_sold.py found
 
 To analyse the data, read every file in a folder and join on item_id,
 which is Vinted's own id (the page is https://www.vinted.co.uk/items/<id>).
@@ -22,6 +23,7 @@ import gzip
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
@@ -29,6 +31,7 @@ DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
 LISTING_COLUMNS = ["item_id", "found_at", "search", "brand", "item_type", "title",
                    "size", "condition", "price", "currency"]
 PRICE_COLUMNS = ["item_id", "changed_at", "old_price", "new_price"]
+CHECK_COLUMNS = ["item_id", "checked_at", "result", "price"]
 
 ITEM_ID = re.compile(r"/items/(\d+)")
 
@@ -53,6 +56,14 @@ def load_prices():
     return prices
 
 
+def load_listings():
+    return _read("listings")
+
+
+def load_checks():
+    return _read("checks")
+
+
 def _write(folder, started_at, columns, rows):
     if not rows:
         return
@@ -72,8 +83,14 @@ def save_run(started_at, listings, price_changes):
     """started_at is the run's UTC start time, which names its files."""
     _write("listings", started_at, LISTING_COLUMNS, listings)
     _write("price_changes", started_at, PRICE_COLUMNS, price_changes)
-    if (listings or price_changes) and (DATA_DIR / ".git").exists():
-        _push(f"{started_at:%Y-%m-%d %H:%M} UTC")
+    if listings or price_changes:
+        _push(started_at)
+
+
+def save_checks(started_at, checks):
+    _write("checks", started_at, CHECK_COLUMNS, checks)
+    if checks:
+        _push(started_at)
 
 
 def _git(*args):
@@ -81,10 +98,21 @@ def _git(*args):
                     "-c", "user.email=collector@example.invalid", *args], check=True)
 
 
-def _push(message):
-    folders = [name for name in ("listings", "price_changes") if (DATA_DIR / name).exists()]
+def _push(started_at):
+    if not (DATA_DIR / ".git").exists():
+        return
+    folders = [name for name in ("listings", "price_changes", "checks")
+               if (DATA_DIR / name).exists()]
     _git("add", "--", *(f"{name}/*.csv.gz" for name in folders))
-    _git("commit", "--quiet", "-m", message)
-    # If an earlier push failed, its commit is still here and goes up now.
-    _git("pull", "--quiet", "--rebase")
-    _git("push", "--quiet")
+    _git("commit", "--quiet", "-m", f"{started_at:%Y-%m-%d %H:%M} UTC")
+    # The scraper and the sold checks can finish at the same moment, in which
+    # case one push is refused and has to pull the other's files first.
+    for attempt in range(5):
+        try:
+            _git("pull", "--quiet", "--rebase")
+            _git("push", "--quiet")
+            return
+        except subprocess.CalledProcessError:
+            if attempt == 4:
+                raise
+            time.sleep(5 * (attempt + 1))

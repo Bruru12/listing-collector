@@ -1,0 +1,5 @@
+{
+  "check_on_days": [3, 7, 14, 30],
+  "listings_per_day": 500,
+  "max_minutes": 240
+}

@@ -3,7 +3,11 @@ name: Smoke test
 # Reads one page of a few searches and saves nothing. Runs on pull requests
 # that change how scraping works, or by hand from the Actions tab.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      items:
+        description: Item ids to try the sold check on, separated by spaces
+        default: ""
   pull_request:
     paths:
       - scraper.py
@@ -12,6 +16,7 @@ on:
       - item_filter.py
       - item_filter.json
       - data_store.py
+      - check_sold.py
       - smoke_test.py
       - .github/workflows/smoke_test.yml
 
@@ -35,3 +40,8 @@ jobs:
           playwright install --with-deps chromium
       - name: Run smoke test
         run: python smoke_test.py
+      - name: Try the sold check
+        if: inputs.items != ''
+        env:
+          ITEMS: ${{ inputs.items }}
+        run: python check_sold.py $ITEMS
