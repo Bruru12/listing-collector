@@ -10,6 +10,9 @@ that are new since the last run as compressed CSV files.
 - `check_sold.py` / `sold_checks.json`: follows a sample of saved listings
   until they sell, are deleted or go stale.
 - `data_store.py`: saves the results, and explains the file layout.
+- `stats.py`: sums up what's been saved, for the dashboard.
+- `docs/`: the dashboard, a web page that reads that summary from the storage
+  repo with a token its viewer types in. The page itself holds no data.
 - `smoke_test.py`: reads four pages and saves nothing, to check that
   everything works on the live site.
 

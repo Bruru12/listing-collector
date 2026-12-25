@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Collector</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- Nothing outside this folder may load or be contacted, apart from GitHub. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; manifest-src 'self'; frame-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<form id="connect" hidden>
+  <h1>Connect your data</h1>
+  <p>This page holds no data itself. It reads your private storage repo straight from GitHub, using a read-only token that stays in this browser.</p>
+  <ol>
+    <li><a id="make-token" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new?name=dashboard&amp;expires_in=365&amp;contents=read">Make a token on GitHub</a>. Under Repository access, pick "Only select repositories" and choose the storage repo. Contents should say "Read-only".</li>
+    <li>Fill in both boxes and press Connect.</li>
+  </ol>
+  <label for="repo">Storage repo</label>
+  <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+  <label for="token">Token</label>
+  <input id="token" type="password" placeholder="github_pat_…" autocomplete="off" required>
+  <button id="connect-button" class="main">Connect</button>
+  <p id="connect-error" class="bad" role="alert"></p>
+</form>
+
+<main id="dashboard" hidden>
+  <header>
+    <h1>Collector</h1>
+    <p id="fresh" role="status"></p>
+    <nav>
+      <button id="brief" type="button">Brief me</button>
+      <button id="pop" type="button">Pop out</button>
+      <button id="leave" type="button">Disconnect</button>
+    </nav>
+  </header>
+
+  <section id="now" aria-label="Right now">
+    <div id="dial"></div>
+    <div id="jobs"></div>
+    <dl id="totals"></dl>
+  </section>
+
+  <section id="flow-section">
+    <h2>Sold checks</h2>
+    <ol id="flow"></ol>
+    <p id="flow-note"></p>
+  </section>
+
+  <section>
+    <div class="head">
+      <h2>Brands</h2>
+      <input id="find" type="search" placeholder="Find a brand" aria-label="Find a brand">
+    </div>
+    <div class="scroll"><table id="brands"><thead><tr></tr></thead><tbody></tbody></table></div>
+    <button id="more" type="button"></button>
+  </section>
+
+  <div class="pair">
+    <section>
+      <h2>Per day</h2>
+      <div class="scroll"><table id="days"><thead><tr><th>Day<th>New listings<th>Checked<th>Sold</tr></thead><tbody></tbody></table></div>
+    </section>
+    <section>
+      <h2>Item types</h2>
+      <ul id="types" class="bars"></ul>
+    </section>
+  </div>
+
+  <div class="pair">
+    <section>
+      <h2>Latest sold</h2>
+      <ul id="sold" class="list"></ul>
+    </section>
+    <section>
+      <h2>Recent runs</h2>
+      <ul id="runs" class="list"></ul>
+    </section>
+  </div>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
