@@ -54,11 +54,15 @@ def build(now):
             if ending == "sold":
                 brand = names.get(row["search"], row["search"])
                 sold[brand] += 1
+                last_sold = [*last_sold, row][-SOLD_SHOWN:]
+                # A "source" means another checker added it. Those listings
+                # weren't picked at random, so they'd skew what's typical.
+                if row.get("source"):
+                    continue
                 days_to_sell.append(int(row["days_max"]))
                 price = parse_price(row["final_price"])
                 if price is not None:
                     sold_prices[brand].append(price)
-                last_sold = [*last_sold, row][-SOLD_SHOWN:]
     for row in data_store.read("checks"):
         days[row["checked_at"][:10]]["checked"] += 1
 
