@@ -31,7 +31,7 @@ Results go in `data/`, or the folder named in the `DATA_DIR` environment
 variable. If that folder is a clone of a git repo, each run is committed
 and pushed to it.
 
-`.github/workflows/scrape.yml` runs the scraper every 6 hours, and
+`.github/workflows/scrape.yml` runs the scraper every 3 hours, and
 `check_sold.yml` runs the sold checks once a day. They need two repository
 secrets: `DATA_REPO`, the storage repo as `owner/name`, and
 `DATA_TOKEN`, an access token that can read and write its contents.

@@ -11,7 +11,10 @@ const CODE_REPO = location.hostname.endsWith(".github.io")
 
 // Keep these in step with the cron lines in .github/workflows (UTC).
 const JOBS = {
-  scrape: { file: "scrape.yml", times: ["00:17", "06:17", "12:17", "18:17"], usual: 28 },
+  scrape: {
+    file: "scrape.yml", usual: 28,
+    times: ["00:17", "03:17", "06:17", "09:17", "12:17", "15:17", "18:17", "21:17"],
+  },
   check: { file: "check_sold.yml", times: ["02:43"], usual: 200 },
 };
 
