@@ -140,12 +140,22 @@ class Run:
         })
 
 
+# Once this many pages in a row can't be read, Vinted is probably blocking the
+# scraper, so it stops rather than keep asking.
+MAX_FAILED_IN_A_ROW = 10
+
+
+class Blocked(Exception):
+    pass
+
+
 def scrape():
     config = load_config()
     extract_script = load_extract_script()
     started_at = datetime.now(timezone.utc)
     run = Run(data_store.load_prices(), item_filter.load_filter())
-    pages_read = errors = 0
+    pages_read = errors = failed_in_a_row = 0
+    blocked = False
 
     try:
         with sync_playwright() as p:
@@ -159,7 +169,9 @@ def scrape():
                                     config.get("order"))
                     label = f"{category['name']} page {page_number}"
                     try:
-                        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                        response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                        if response and response.status != 200:
+                            raise RuntimeError(f"status {response.status}")
                         page.wait_for_timeout(2000)
                         result = page.evaluate(extract_script)
                         if not result.get("success"):
@@ -168,14 +180,20 @@ def scrape():
                         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
                         stats = run.add_page(result["listings"], category, page_number, now)
                         pages_read += 1
+                        failed_in_a_row = 0
                         print(f"{label}: {stats['listings']} listings, {stats['new']} new, "
                               f"{stats['already_saved']} already saved")
                     except Exception as e:
                         errors += 1
+                        failed_in_a_row += 1
                         print(f"{label}: failed ({e})")
+                    if failed_in_a_row == MAX_FAILED_IN_A_ROW:
+                        raise Blocked
                     time.sleep(random.uniform(2, 6))
 
             browser.close()
+    except Blocked:
+        blocked = True
     finally:
         # Also runs if the scrape is cut short, so what was read is kept.
         data_store.save_run(started_at, run.new, run.price_changes, run.page_stats)
@@ -183,9 +201,9 @@ def scrape():
     print(f"\nDone. {len(run.new)} new listings and {len(run.price_changes)} price changes "
           f"saved from {pages_read} pages, {errors} pages failed.")
     print(dict(run.counts))
-    if not pages_read:
-        sys.exit("No page could be read. Vinted may be blocking the scraper, "
-                 "or its page layout has changed (see extract.js).")
+    if blocked or not pages_read:
+        sys.exit(f"Stopped after {failed_in_a_row} failed pages in a row. Vinted may be "
+                 "blocking the scraper, or its page layout has changed (see extract.js).")
 
 
 if __name__ == "__main__":
