@@ -145,8 +145,18 @@ class Run:
 MAX_FAILED_IN_A_ROW = 10
 
 
+# Results come newest first, so a page where nearly everything is already saved
+# means the later ones hold nothing new.
+CAUGHT_UP = 0.02
+
+
 class Blocked(Exception):
     pass
+
+
+def caught_up(stats):
+    kept = stats["new"] + stats["already_saved"]
+    return kept > 0 and stats["new"] <= CAUGHT_UP * kept
 
 
 def scrape():
@@ -163,8 +173,9 @@ def scrape():
             page = browser.new_context(user_agent=USER_AGENT).new_page()
 
             for category in config["categories"]:
-                pages = category.get("pages", config.get("pages_per_category", 2))
-                for page_number in range(1, pages + 1):
+                max_pages = category.get("max_pages", config["max_pages"])
+                for page_number in range(1, max_pages + 1):
+                    done = False
                     url = build_url(config["base_url"], category["path"], page_number,
                                     config.get("order"))
                     label = f"{category['name']} page {page_number}"
@@ -181,6 +192,7 @@ def scrape():
                         stats = run.add_page(result["listings"], category, page_number, now)
                         pages_read += 1
                         failed_in_a_row = 0
+                        done = caught_up(stats)
                         print(f"{label}: {stats['listings']} listings, {stats['new']} new, "
                               f"{stats['already_saved']} already saved")
                     except Exception as e:
@@ -190,6 +202,8 @@ def scrape():
                     if failed_in_a_row == MAX_FAILED_IN_A_ROW:
                         raise Blocked
                     time.sleep(random.uniform(2, 6))
+                    if done:
+                        break
 
             browser.close()
     except Blocked:

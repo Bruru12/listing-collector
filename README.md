@@ -3,7 +3,8 @@
 Reads a list of searches on Vinted, newest first, and saves the listings
 that are new since the last run as compressed CSV files.
 
-- `categories.json`: the searches, and how many pages to read for each.
+- `categories.json`: the searches, newest first. Each one is read until a page
+  has almost nothing new, up to `max_pages`.
 - `scraper.py`: reads each page and works out what's new or has changed price.
 - `extract.js`: pulls the listings out of a page.
 - `item_filter.py` / `item_filter.json`: which new listings to leave out.
