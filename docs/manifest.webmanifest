@@ -1,6 +1,6 @@
 {
-  "name": "Collector",
-  "short_name": "Collector",
+  "name": "My tools",
+  "short_name": "My tools",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#071216",
