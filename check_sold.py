@@ -29,6 +29,7 @@ Opening pages is slow, so that part can be shared between several jobs:
 
   python check_sold.py update            sorts finished checks into the batches
                                          and adds the new sample
+  python check_sold.py parts             prints how many parts today needs
   python check_sold.py check 0 4         opens the pages due today, here the
                                          first of 4 equal parts
   python check_sold.py update            sorts what the parts found
@@ -268,6 +269,15 @@ def update():
           f"{dict(sorted(Counter(row['batch'] for row in batches).items()))} by batch")
 
 
+def parts():
+    """Prints the parts today's checks should be split into, such as [0, 1, 2]."""
+    settings = load_settings()
+    today = datetime.now(timezone.utc).date()
+    due = sum(_date(row["next_check"]) <= today for row in data_store.load_batches())
+    needed = math.ceil(due / settings["checks_per_part"])
+    print(json.dumps(list(range(min(max(needed, 1), settings["max_parts"])))))
+
+
 def check(part=0, parts=1):
     settings = load_settings()
     started_at = datetime.now(timezone.utc)
@@ -323,6 +333,8 @@ def main(command=None, *args):
         test(args)
     elif command == "update":
         update()
+    elif command == "parts":
+        parts()
     elif command == "check":
         check(*map(int, args))
     elif command is None:

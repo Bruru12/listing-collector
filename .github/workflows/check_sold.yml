@@ -18,6 +18,8 @@ jobs:
   start:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -47,6 +49,13 @@ jobs:
         run: |
           pip install -r requirements.txt
           python check_sold.py update
+      - name: Decide how many parts to split the checks into
+        id: parts
+        env:
+          DATA_DIR: ${{ github.workspace }}/store
+        run: |
+          parts=$(python check_sold.py parts)
+          echo "parts=$parts" >> "$GITHUB_OUTPUT"
 
   # Each part opens its own share of the pages. One failing (usually because
   # Vinted blocked it) leaves the others running.
@@ -57,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3]
+        part: ${{ fromJSON(needs.start.outputs.parts) }}
     steps:
       - name: Check out code
         uses: actions/checkout@v4

@@ -2,5 +2,7 @@
   "listings_per_day": 2000,
   "days_between_checks": [3, 4, 7, 7],
   "dead_after_weeks": 5,
+  "checks_per_part": 1500,
+  "max_parts": 12,
   "max_minutes": 240
 }

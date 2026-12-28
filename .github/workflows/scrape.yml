@@ -17,7 +17,8 @@ permissions:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # The most it can read is 10 pages for each search, about 70 minutes.
+    timeout-minutes: 150
     steps:
       - name: Check out code
         uses: actions/checkout@v4
