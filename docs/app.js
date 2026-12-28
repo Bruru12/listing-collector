@@ -1,4 +1,4 @@
-// Shared helpers, and the Collector page. It asks GitHub two things: which workflow runs there have
+// The dashboard. It asks GitHub two things: which workflow runs there have
 // been (from this repo, which is public) and for stats.json (from the private
 // storage repo, with the viewer's own token). See stats.py for what's in it.
 
@@ -463,7 +463,7 @@ const currentBriefing = () => {
 // Once the natural voice has been downloaded, the next brief is made ahead of
 // time, so it starts as soon as it's asked for.
 function getReady() {
-  if (MINI || document.hidden || $("collector").hidden || playing || !localStorage.getItem("voice-ready")) return;
+  if (MINI || document.hidden || playing || !localStorage.getItem("voice-ready")) return;
   if (chosenVoice() in NATURAL) prepare(currentBriefing(), chosenVoice());
 }
 
@@ -522,7 +522,7 @@ async function load() {
 }
 
 function show(id) {
-  for (const name of ["connect", "site"]) $(name).hidden = name !== id;
+  for (const name of ["connect", "dashboard"]) $(name).hidden = name !== id;
 }
 
 function connectError(error) {
@@ -536,15 +536,13 @@ let timer;
 async function start(login) {
   state.login = login;
   await load();
-  show("site");
+  show("dashboard");
   drawAll();
-  startSite(login);
   clearInterval(timer);
   timer = setInterval(async () => {
     if (document.hidden && !MINI) return draw();
     await load().catch(() => {});
     drawAll();
-    if (!MINI) Deals.refresh();
   }, REFRESH);
 }
 
@@ -601,5 +599,16 @@ document.addEventListener("visibilitychange", async () => {
   if (document.hidden || !state.stats) return;
   await load().catch(() => {});
   drawAll();
-  if (!MINI) Deals.refresh();
 });
+
+document.documentElement.classList.toggle("mini", MINI);
+const saved = JSON.parse(localStorage.getItem("login") ?? "null");
+if (!saved) {
+  show("connect");
+} else {
+  start(saved).catch(error => {
+    show("connect");
+    $("repo").value = saved.repo;
+    $("connect-error").textContent = connectError(error);
+  });
+}

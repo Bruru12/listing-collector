@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My tools</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- Nothing outside this folder may load or be contacted, apart from GitHub. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; manifest-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<form id="connect" hidden>
+  <h1>Connect your data</h1>
+  <p>This page holds no data itself. It reads your private storage repo straight from GitHub, using a token that stays in this browser and can't change the data.</p>
+  <ol>
+    <li><a id="make-token" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new?name=dashboard&amp;expires_in=365&amp;contents=read&amp;issues=write">Make a token on GitHub</a>. Under Repository access, pick "Only select repositories" and choose the storage repo. Contents should say "Read-only", and Issues "Read and write", which is where your choices on deals are kept.</li>
+    <li>Fill in both boxes and press Connect.</li>
+  </ol>
+  <label for="repo">Storage repo</label>
+  <input id="repo" placeholder="owner/name" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+  <label for="token">Token</label>
+  <input id="token" type="password" placeholder="github_pat_…" autocomplete="off" required>
+  <button id="connect-button" class="main">Connect</button>
+  <p id="connect-error" class="bad" role="alert"></p>
+</form>
+
+<div id="site" hidden>
+<div class="top">
+  <strong>My tools</strong>
+  <nav aria-label="Pages">
+    <a href="#deals">Deals</a>
+    <a href="#prices">Prices</a>
+  </nav>
+  <button id="leave" type="button">Disconnect</button>
+</div>
+
+<main id="deals" hidden>
+  <header>
+    <h1>Deals</h1>
+    <p id="deal-fresh" role="status">Loading the deals</p>
+  </header>
+  <div>
+    <div class="filters">
+      <input id="deal-find" type="search" placeholder="Search deals" aria-label="Search deals">
+      <select id="deal-brand" aria-label="Brand"><option value="">All brands</option></select>
+      <select id="deal-gap" aria-label="Smallest gap">
+        <option value="10">£10+ below normal</option>
+        <option value="15">£15+ below normal</option>
+        <option value="20">£20+ below normal</option>
+        <option value="30">£30+ below normal</option>
+      </select>
+      <select id="deal-sort" aria-label="Sort by">
+        <option value="found">Newest found</option>
+        <option value="fav">Brands you buy first</option>
+        <option value="gap">Biggest gap in £</option>
+        <option value="pct">Biggest gap in %</option>
+      </select>
+    </div>
+    <div class="tabs">
+      <div id="deal-tabs"></div>
+      <label><input id="deal-all" type="checkbox"> <span id="deal-all-label">Show less certain ones</span></label>
+    </div>
+    <p id="deal-message" class="warn" role="status" hidden></p>
+    <ul id="deal-list"></ul>
+    <p id="deal-none" class="dim" hidden></p>
+    <button id="deal-more" type="button" hidden></button>
+  </div>
+  <div class="notes">
+    <p><b>Reading the bar:</b> the dot is the asking price and the line is the normal sold price. The lighter band is where the middle half of past sales fell.</p>
+    <p>Normal prices come only from confirmed sold prices, never asking prices. Sales from the last 60 days are used on their own once there are at least 30 for that item. Until then, older sales count too. The gap is before buyer fees and postage.</p>
+    <p><b>The second check</b> opens each listing and looks for warning signs, such as faults the seller mentions, a seller with no reviews, or words that suggest a copy. It can't prove an item is genuine, so still check the photos and labels.</p>
+  </div>
+</main>
+
+<main id="prices" hidden>
+  <header>
+    <h1>Price checker</h1>
+    <p id="price-fresh" role="status">Loading the sold prices</p>
+  </header>
+  <div class="checker">
+    <label for="price-find">What's the item?</label>
+    <input id="price-find" type="search" autocomplete="off" placeholder="Air Max 95 size 9 very good">
+    <div id="price-hits" role="group" aria-label="Matching items"></div>
+    <div id="price-pick" hidden>
+      <label>Size<select id="price-size"></select></label>
+      <label>Condition<select id="price-condition">
+        <option value="0">Good</option>
+        <option value="1" selected>Very good</option>
+        <option value="2">New without tags</option>
+        <option value="3">New with tags</option>
+      </select></label>
+      <label>Asking price in £ (optional)<input id="price-asking" type="number" min="0" step="0.5" inputmode="decimal"></label>
+    </div>
+    <p id="price-message" role="status">Type an item above to see what it normally sells for.</p>
+    <section id="price-result" aria-live="polite"></section>
+  </div>
+  <div class="notes">
+    <p>Every price comes from confirmed sold prices, never asking prices. The normal price is the middle one: half sold for more and half for less.</p>
+    <p><b>How close is it?</b> In a test on 12,209 sales that were left out of the sums, half of the items sold within about 25% of the price shown. Treat it as a guide, and look at the past sales too.</p>
+    <p id="price-dates"></p>
+    <p>Prices are before buyer fees and postage. Shoes are compared with the same size when there are at least 12 sales in it, and otherwise with nearby sizes.</p>
+  </div>
+</main>
+</div>
+
+<script src="core.js"></script>
+<script src="sync.js"></script>
+<script src="deals.js"></script>
+<script src="prices.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

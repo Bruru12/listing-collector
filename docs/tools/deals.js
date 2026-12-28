@@ -189,11 +189,12 @@ const Deals = (() => {
   }
 
   let raw = [];
-  async function load() {
+  async function load(first = false) {
     loadedAt = Date.now();
     const [found, checked] = await Promise.allSettled([
       github("/contents/deals.json?ref=deals-data", { ...login, raw: true }), Sync.reviews()]);
     if (found.status === "rejected") {
+      if (first) throw found.reason;
       if (!deals.length) $("deal-fresh").textContent = "The deals did not load. They'll be tried again in a few minutes.";
       return;
     }
@@ -201,10 +202,10 @@ const Deals = (() => {
     if (checked.status === "fulfilled") reviews = checked.value;
     const now = JSON.stringify([raw, reviews]);
     if (now === text) return;
-    const first = !text;
+    const fresh = !text;
     text = now;
     deals = raw.map(review);
-    if (first) {
+    if (fresh) {
       $("deal-brand").append(...[...new Set(deals.map(deal => deal.brand))].sort().map(name => new Option(name, name)));
       loadFilters();
     }
@@ -214,11 +215,14 @@ const Deals = (() => {
   return {
     pounds, saleList, choiceButton,
     start(newLogin) {
+      const again = login;
       login = newLogin;
-      for (const id of FILTERS) $(id).addEventListener("input", () => { saveFilters(); reset(); });
-      $("deal-more").addEventListener("click", () => { limit += PAGE; draw(); });
       Sync.start(login, news => news ? draw() : drawMessage());
-      return load();
+      if (!again) {
+        for (const id of FILTERS) $(id).addEventListener("input", () => { saveFilters(); reset(); });
+        $("deal-more").addEventListener("click", () => { limit += PAGE; draw(); });
+      }
+      return load(true);
     },
     // Called often. New deals only arrive every few hours, so this checks every 5 minutes.
     refresh() { if (login && Date.now() - loadedAt > 5 * 60_000) { load(); Sync.sync(); } },
