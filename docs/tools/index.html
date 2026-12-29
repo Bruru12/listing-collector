@@ -35,6 +35,7 @@
   <nav aria-label="Pages">
     <a href="#deals">Deals</a>
     <a href="#prices">Prices</a>
+    <a href="#sellers">Seller check</a>
   </nav>
   <button id="leave" type="button">Disconnect</button>
 </div>
@@ -66,7 +67,7 @@
       <label><input id="deal-all" type="checkbox"> <span id="deal-all-label">Show less certain ones</span></label>
     </div>
     <p id="deal-message" class="warn" role="status" hidden></p>
-    <ul id="deal-list"></ul>
+    <ul id="deal-list" class="list"></ul>
     <p id="deal-none" class="dim" hidden></p>
     <button id="deal-more" type="button" hidden></button>
   </div>
@@ -106,12 +107,42 @@
     <p>Prices are before buyer fees and postage. Shoes are compared with the same size when there are at least 12 sales in it, and otherwise with nearby sizes.</p>
   </div>
 </main>
+
+<main id="sellers" hidden>
+  <header>
+    <h1>Seller check</h1>
+    <p>See which of a seller's prices to raise, lower or leave.</p>
+  </header>
+  <div>
+    <form id="seller-form">
+      <label for="seller-find">Vinted username or profile link</label>
+      <div>
+        <input id="seller-find" type="text" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@username" required>
+        <button id="seller-go" class="main">Check prices</button>
+      </div>
+    </form>
+    <p id="seller-message" role="status" hidden></p>
+    <section id="seller-result" hidden>
+      <h2 id="seller-name"></h2>
+      <p id="seller-sum" class="dim"></p>
+      <div class="tabs"><div id="seller-tabs"></div></div>
+      <ul id="seller-list" class="list"></ul>
+      <p id="seller-none" class="dim" hidden></p>
+    </section>
+  </div>
+  <div class="notes">
+    <p><b>How it decides:</b> it compares each price with what the same kind of item really sold for, then looks at how many people favourited it and how long it's been up. No change is bigger than about 30% in one go.</p>
+    <p><b>Reading the bar:</b> the dot is the price now and the line is the middle sold price. The lighter band is where the middle half of past sales fell.</p>
+    <p>Vinted only shows view counts to the seller, so views aren't used. How long an item has been up is worked out from its photo, so it can be longer than shown.</p>
+  </div>
+</main>
 </div>
 
 <script src="core.js"></script>
 <script src="sync.js"></script>
 <script src="deals.js"></script>
 <script src="prices.js"></script>
+<script src="sellers.js"></script>
 <script src="site.js"></script>
 </body>
 </html>

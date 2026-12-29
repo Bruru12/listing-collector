@@ -1,6 +1,6 @@
 // Connects to the data, and moves between the pages.
 
-const PAGES = { deals: "Deals", prices: "Price checker" };
+const PAGES = { deals: "Deals", prices: "Price checker", sellers: "Seller check" };
 let login = null;
 
 function show(id) {
@@ -16,6 +16,7 @@ function openPage() {
   }
   document.title = PAGES[page];
   if (page === "prices" && login) Prices.open(login);
+  if (page === "sellers" && login) Sellers.open(login);
 }
 
 async function start(tried) {
