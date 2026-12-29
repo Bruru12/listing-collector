@@ -257,6 +257,54 @@ const COLUMNS = [
 ];
 const view = { sort: "listings", down: true, all: false, find: "" };
 
+// How much of the month's free minutes are gone, and where the pace leads. The
+// pace is the average of the last 7 full days, or however many there are.
+function minutesPace({ limit, at, days }) {
+  const DAYS = 30.4, now = new Date(at), today = at.slice(0, 10), month = at.slice(0, 7);
+  const total = day => Object.values(days[day] ?? {}).reduce((a, b) => a + b, 0);
+  const used = Object.keys(days).filter(day => day.startsWith(month)).reduce((sum, day) => sum + total(day), 0);
+  const back = n => new Date(now - n * DAY).toISOString().slice(0, 10);
+  // The first day on record is left out, as it was only part of a day.
+  const first = Object.keys(days)[0];
+  const full = [1, 2, 3, 4, 5, 6, 7].map(back).filter(day => day > first && day < today);
+  const pace = full.length ? full.reduce((sum, day) => sum + total(day), 0) / full.length : null;
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const end = pace == null ? null : used + pace * (reset - now) / DAY;
+  const runsOut = end > limit ? new Date(+now + Math.max(0, limit - used) / pace * DAY) : null;
+  const by = {};
+  for (const day of Object.keys(days).filter(name => name.startsWith(month)))
+    for (const [name, minutes] of Object.entries(days[day])) by[name] = (by[name] ?? 0) + minutes;
+  return { limit, used, pace, end, reset, runsOut, month: pace == null ? null : pace * DAYS, over: full.length,
+           by: Object.entries(by).sort((a, b) => b[1] - a[1]) };
+}
+
+function minutesVerdict({ limit, used, month, runsOut }) {
+  const date = day => day.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+  if (used >= limit) return ["bad", "You've used all of this month's free minutes."];
+  if (runsOut) return ["bad", `Heading over: the free minutes would run out around ${date(runsOut)}.`];
+  if (month > limit) return ["bad", "Fine this month, but this pace is too fast for a full month."];
+  if (month > limit * 0.85) return ["close", "Within the limit, but with little to spare over a full month."];
+  return ["", "Well within the limit."];
+}
+
+function drawMinutes() {
+  $("minutes").hidden = !state.minutes;
+  if (!state.minutes) return;
+  const pace = minutesPace(state.minutes), [level, words] = minutesVerdict(pace);
+  const { limit, used, end, month, reset, over, by } = pace;
+  const date = reset.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+  $("minutes").className = level;
+  $("minutes-verdict").textContent = words;
+  const share = value => `${Math.min(100, value / limit * 100)}%`;
+  $("minutes-bar").querySelector("i").style.width = share(used);
+  $("minutes-bar").querySelector("u").style.width = share(end ?? used);
+  $("minutes-used").textContent = `${num(used)} of ${num(limit)} free minutes used this month. They start again on ${date}.`
+    + (month == null ? "" : ` At the pace of the last ${over === 1 ? "full day" : `${over} full days`}, a whole month would use about ${num(Math.round(month / 10) * 10)}.`);
+  $("minutes-list").replaceChildren(...by.map(([name, minutes]) =>
+    el("li", {}, el("span", { textContent: name }), el("b", { textContent: `${num(minutes)} min` }))));
+  $("minutes-note").textContent = `Counted ${clock(new Date(state.minutes.at))} on ${dayName(state.minutes.at.slice(0, 10))} from how long each run took, so GitHub's own figure can differ a little. Scrapes and sold checks are free and don't count.`;
+}
+
 function drawBrands(stats) {
   $("brands").tHead.rows[0].replaceChildren(...COLUMNS.map(([key, label]) => {
     const button = el("button", { type: "button", textContent: label });
@@ -479,6 +527,7 @@ function briefing(stats, states) {
     top?.listings_24h ? `${top.name} added the most, with ${num(top.listings_24h)}.` : "",
     following ? `${num(following)} are being followed, and ${num(stats.ended.sold)} have sold so far.` : "Nothing is being followed yet.",
     live.length ? `Right now ${live.join(" and ")}.` : `Nothing is running right now. The next scrape is at ${states[0].next.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })}.`,
+    state.minutes && minutesVerdict(minutesPace(state.minutes))[0] === "bad" ? `Your GitHub minutes need a look. ${minutesVerdict(minutesPace(state.minutes))[1]}` : "",
     ...problem.map(state => `The last ${state.job === "scrape" ? "scrape" : "sold check"} had a problem.`),
   ].filter(Boolean).join(" ");
 }
@@ -504,11 +553,20 @@ function drawAll() {
   draw();
   if (MINI) return;
   drawFlow(state.stats);
+  drawMinutes();
   drawBrands(state.stats);
   drawRest(state.stats, state.runs);
 }
 
+// Saved after each deal check, so there's no need to ask for it every time.
+async function fetchMinutes({ repo, token }) {
+  if (Date.now() - (state.minutesAt ?? 0) < 10 * MINUTE) return;
+  state.minutesAt = Date.now();
+  state.minutes = await github("/contents/minutes.json?ref=deals-data", { repo, token, raw: true });
+}
+
 async function load() {
+  fetchMinutes(state.login).then(() => { if (state.stats && !MINI) drawMinutes(); }, () => { state.minutesAt = 0; });
   // One can fail without the other, so show whatever did arrive.
   const [stats, runs] = await Promise.allSettled([fetchStats(state.login), fetchRuns(state.login)]);
   if (stats.status === "fulfilled") state.stats = stats.value;

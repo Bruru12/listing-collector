@@ -68,6 +68,17 @@ nav { display: flex; flex-wrap: wrap; gap: 8px; }
 #flow small { color: var(--dim); font-size: 13px; }
 #flow .end { background: none; box-shadow: inset 0 0 0 1px var(--line); }
 #flow .sold b { color: var(--warm); }
+#minutes-bar { position: relative; height: 12px; margin: 12px 0; border-radius: 6px; background: var(--panel); overflow: hidden; }
+#minutes-bar > * { position: absolute; inset: 0 auto 0 0; background: var(--glow); }
+#minutes-bar u { opacity: .3; }
+#minutes.close :is(i, u) { background: var(--warm); }
+#minutes.bad :is(i, u) { background: var(--bad); }
+#minutes.close #minutes-verdict { color: var(--warm); }
+#minutes.bad { color: inherit; }
+#minutes.bad #minutes-verdict { color: var(--bad); }
+#minutes-verdict { font-weight: 600; }
+#minutes-list { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 12px 0; }
+#minutes-list b { margin-left: 8px; font-weight: 600; }
 #flow-note { color: var(--dim); margin-top: 12px; }
 
 .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
